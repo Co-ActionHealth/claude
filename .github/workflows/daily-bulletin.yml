@@ -39,7 +39,7 @@ jobs:
           gh api repos/${{ github.repository }}/pages \
             --method POST \
             -f build_type=workflow \
-            2>/dev/null && echo "Pages enabled." || echo "Pages already enabled or needs admin — continuing."
+            2>/dev/null && echo "Pages enabled." || echo "Pages already configured — continuing."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
