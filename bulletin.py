@@ -25,12 +25,15 @@ print("=" * 54)
 if DEMO:
     print("Running in demo mode (sample data)…\n")
     from demo_data import get_demo_stories
-    from fetcher import content_score, _best_angle
     stories = get_demo_stories()
 else:
     print("Fetching live stories from all sources…\n")
     from fetcher import fetch_all
     stories, _live_top3 = fetch_all()
+    if len(stories) < 4:
+        print(f"\n⚠  Only {len(stories)} live stories — falling back to demo data so the page isn't empty.")
+        from demo_data import get_demo_stories
+        stories = get_demo_stories()
 
 # Score and pick top 3 with category variety
 from fetcher import content_score, _best_angle

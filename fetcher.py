@@ -182,15 +182,25 @@ def fetch_all():
     stories = []
     seen_titles = set()
 
+    ua = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"
+    )
+
     for cfg in FEEDS:
         try:
             req = urllib.request.Request(
                 cfg["url"],
-                headers={"User-Agent": "Mozilla/5.0 (compatible; SportsBulletin/1.0)"},
+                headers={
+                    "User-Agent": ua,
+                    "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
             )
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with urllib.request.urlopen(req, timeout=15) as resp:
                 raw = resp.read()
             root = ET.fromstring(raw)
+            print(f"  [ok]   {cfg['source']}")
         except Exception as e:
             print(f"  [skip] {cfg['source']}: {e}")
             continue
