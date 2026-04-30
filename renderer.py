@@ -77,9 +77,7 @@ def _story_card(story, featured=False):
   </a>
   <p class="summary">{_esc(story['summary'])}</p>
   {angle_block}
-  <a class="read-more" href="{_esc(story['link'])}" target="_blank" rel="noopener">
-    Read full story →
-  </a>
+  {'<a class="read-more" href="' + _esc(story['link']) + '" target="_blank" rel="noopener">Read full story →</a>' if featured else ''}
 </div>"""
 
 
@@ -158,53 +156,53 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ── Layout ── */
-.container { max-width: 1400px; margin: 0 auto; padding: 0 24px 48px; }
+.container { max-width: 1200px; margin: 0 auto; padding: 0 24px 48px; }
 
-/* ── Top 3 picks ── */
-.picks-section { padding: 32px 0 24px; }
+/* ── Top 3 picks (the hero) ── */
+.picks-section { padding: 36px 0 28px; }
 .section-label {
-  font-size: 11px; letter-spacing: 3px; color: var(--muted);
-  text-transform: uppercase; margin-bottom: 8px;
+  font-size: 10px; letter-spacing: 3px; color: var(--muted);
+  text-transform: uppercase; margin-bottom: 6px; font-weight: 700;
 }
 .picks-title {
-  font-size: 22px; font-weight: 800; letter-spacing: 1px;
-  margin-bottom: 4px;
+  font-size: 26px; font-weight: 800; letter-spacing: -0.5px;
+  margin-bottom: 6px;
 }
-.picks-subtitle { font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+.picks-subtitle { font-size: 13px; color: var(--muted); margin-bottom: 22px; max-width: 720px; }
 .picks-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 
-/* ── Category sections ── */
-.categories { display: flex; flex-direction: column; gap: 40px; padding-top: 16px; }
+/* ── Category sections (denser, list-style) ── */
+.categories { display: flex; flex-direction: column; gap: 32px; padding-top: 8px; }
 .divider {
-  height: 1px; background: var(--border); margin: 8px 0 32px;
+  height: 1px; background: var(--border); margin: 8px 0 28px;
 }
 .cat-header {
   display: flex; align-items: center; gap: 10px;
-  padding-bottom: 12px; margin-bottom: 16px;
+  padding-bottom: 10px; margin-bottom: 12px;
 }
-.cat-icon { font-size: 18px; }
-.cat-title { font-size: 12px; font-weight: 800; letter-spacing: 2px; }
+.cat-icon { font-size: 16px; }
+.cat-title { font-size: 11px; font-weight: 800; letter-spacing: 2px; }
 .cat-count {
-  margin-left: auto; font-size: 11px; font-weight: 700;
+  margin-left: auto; font-size: 10px; font-weight: 700;
   letter-spacing: 1px; opacity: 0.7;
 }
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 10px;
 }
 
-/* ── Story card ── */
+/* ── Story card (compact list-card) ── */
 .story-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 16px 18px;
-  display: flex; flex-direction: column; gap: 10px;
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 6px;
   transition: background 0.15s, transform 0.15s;
 }
 .story-card:hover {
@@ -214,25 +212,33 @@ a { color: inherit; text-decoration: none; }
 .story-card.featured {
   background: var(--surface2);
   border-color: #1e3a4a;
+  padding: 18px 20px;
+  gap: 10px;
 }
 .card-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pill {
   font-size: 9px; font-weight: 800; letter-spacing: 1.5px;
-  padding: 2px 8px; border-radius: 3px; text-transform: uppercase;
+  padding: 2px 7px; border-radius: 3px; text-transform: uppercase;
   white-space: nowrap;
 }
 .source { font-size: 11px; font-weight: 600; color: var(--muted); }
 .date { font-size: 11px; color: var(--muted); margin-left: auto; white-space: nowrap; }
 .headline {
-  font-size: 15px; font-weight: 700; line-height: 1.4;
+  font-size: 14px; font-weight: 700; line-height: 1.35;
   color: var(--text); display: block;
   transition: color 0.15s;
 }
+.story-card.featured .headline { font-size: 16px; line-height: 1.4; }
 .headline:hover { color: var(--accent); }
-.summary { font-size: 13px; color: var(--muted); line-height: 1.6; }
+.summary {
+  font-size: 12.5px; color: var(--muted); line-height: 1.55;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.story-card.featured .summary { -webkit-line-clamp: 3; font-size: 13px; }
 .read-more {
-  font-size: 12px; font-weight: 600; color: var(--accent);
-  margin-top: auto; letter-spacing: 0.5px;
+  font-size: 11px; font-weight: 600; color: var(--accent);
+  margin-top: 2px; letter-spacing: 0.3px;
 }
 .read-more:hover { text-decoration: underline; }
 .empty { font-size: 13px; color: var(--muted); font-style: italic; padding: 12px 0; }

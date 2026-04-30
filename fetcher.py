@@ -1,55 +1,113 @@
 """
 RSS fetcher and story categoriser for the Sports Business Daily Bulletin.
-Uses stdlib only (urllib + xml) — no third-party RSS library needed.
+Stdlib-only — no third-party RSS library needed.
+
+Two-gate filtering:
+  1. SPORTS RELEVANCE: every story must mention a real sport, league,
+     team, or athlete. Stops politics/general business/news bleed-through.
+  2. BUSINESS ANGLE: stories landing in 'sports_events' must ALSO contain a
+     money/business signal — otherwise they're filtered out entirely.
 """
 
 import html
 import re
-import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-# ── Feed sources ──────────────────────────────────────────────────────────────
+# ── Feed sources (curated for sports business signal-to-noise) ───────────────
 
 FEEDS = [
-    # Sports events / general
-    dict(url="https://www.espn.com/espn/rss/news",               source="ESPN",                 default="sports_events"),
-    dict(url="http://feeds.bbci.co.uk/sport/rss.xml",            source="BBC Sport",            default="sports_events"),
-    dict(url="https://www.theguardian.com/sport/rss",            source="The Guardian",         default="sports_events"),
-    dict(url="https://rss.nytimes.com/services/xml/rss/nyt/Sports.xml", source="NY Times",     default="sports_events"),
-    dict(url="https://www.si.com/rss/si_topstories.rss",         source="Sports Illustrated",  default="sports_events"),
-    # Sports business
-    dict(url="https://frontofficesports.com/feed/",              source="Front Office Sports",  default="sports_business"),
-    dict(url="https://www.sportspromedia.com/feed/",             source="SportsPro Media",      default="sports_business"),
-    dict(url="https://sportico.com/feed/",                       source="Sportico",             default="sports_business"),
-    dict(url="https://theathletic.com/rss-feed/",                source="The Athletic",         default="sports_business"),
-    # Deals / finance / athlete business
-    dict(url="https://feeds.reuters.com/reuters/sportsNews",     source="Reuters Sports",       default="deals"),
-    dict(url="https://www.forbes.com/rss/",                      source="Forbes",               default="athlete_entrepreneurship"),
-    dict(url="https://www.cnbc.com/id/100003114/device/rss/rss.html", source="CNBC Sports",    default="sports_business"),
+    # Pure sports business outlets (highest signal)
+    dict(url="https://frontofficesports.com/feed/",          source="Front Office Sports", default="sports_business"),
+    dict(url="https://www.sportspromedia.com/feed/",         source="SportsPro Media",     default="sports_business"),
+    dict(url="https://sportico.com/feed/",                   source="Sportico",            default="sports_business"),
+    # Major sports news (filtered hard for business angle)
+    dict(url="https://www.espn.com/espn/rss/news",           source="ESPN",                default="sports_events"),
+    dict(url="http://feeds.bbci.co.uk/sport/rss.xml",        source="BBC Sport",           default="sports_events"),
+    dict(url="https://www.theguardian.com/sport/rss",        source="The Guardian Sport",  default="sports_events"),
+    dict(url="https://feeds.reuters.com/reuters/sportsNews", source="Reuters Sports",      default="deals"),
+    dict(url="https://theathletic.com/rss-feed/",            source="The Athletic",        default="sports_business"),
 ]
 
-# ── Keyword maps for categorisation ──────────────────────────────────────────
+# ── Sports relevance gate ────────────────────────────────────────────────────
+# Story MUST contain at least one of these to be included at all.
+
+SPORTS_TERMS = [
+    # Major leagues
+    "nfl", "nba", "mlb", "nhl", "mls", "wnba", "ncaa",
+    "premier league", "la liga", "bundesliga", "serie a", "ligue 1",
+    "champions league", "europa league", "uefa", "fifa", "world cup",
+    "formula 1", "formula one", " f1 ", "indycar", "nascar", "motogp",
+    "ufc ", "mma ", "boxing", "pga", "lpga", "ryder cup",
+    "atp ", "wta ", "wimbledon", "us open", "australian open", "french open",
+    "olympics", "olympic", "paralympic",
+    # Major events
+    "super bowl", "world series", "stanley cup", "nba finals",
+    "march madness", "nfl draft", "nba draft", "ipl",
+    # Sports / disciplines
+    "football", "soccer", "basketball", "baseball", "ice hockey",
+    "tennis", "golf", "cricket", "rugby", "motorsport",
+    "athletics", "track and field", "esports", "skateboard",
+    # Generic athlete & sports business terms
+    "athlete", "athletes", " sports ", "sport,", "sports business",
+    "sports team", "sports club", "sports league", "sports media",
+    "stadium", "arena", "franchise value", "franchise sale",
+    "club valuation", "team valuation", "team owner",
+]
+
+# ── Disqualifying terms — strip noise ────────────────────────────────────────
+# If any of these match, the story is rejected outright.
+
+DISQUALIFY_TERMS = [
+    " trump ", " biden ", "white house",
+    "shooting", "murder", "homicide", "killed in",
+    "earthquake", "hurricane", "wildfire",
+    "ukraine war", "gaza", "israel war",
+    "election poll", "general election",
+    " obituary", "passed away", "dies aged",
+    "horoscope", "weather forecast", "recipe",
+]
+
+# ── Business angle (events must contain at least one) ────────────────────────
+
+BUSINESS_TERMS = [
+    "billion", "million", " £", " $", " €",
+    "revenue", "valuation", "valued at",
+    "deal", "contract", "extension", "signs", "signed",
+    "sponsor", "endorsement", "partnership", "brand",
+    "rights", "broadcast", "stream", "media rights", "tv rights",
+    "investment", "invest ", "invested", "equity", "stake", "fund ",
+    "ipo", "shares", "acquired", "acquires", "acquisition", "merger",
+    "buy", "buys", "bought", "sold", "sale", "purchased",
+    "earnings", "bonus", "salary", "wages", "money",
+    "owner", "ownership", "naming rights",
+    "ticket", "gate ", "attendance record", "ratings record",
+    "viewership", "audience record", "subscription",
+    "prize", "winnings", "payout", "purse",
+    "private equity", "venture", "vc ", "startup",
+]
+
+# ── Categorisation keyword maps ──────────────────────────────────────────────
 
 _KW = {
     "sports_business": [
         "revenue", "valuation", "broadcast rights", "media rights", "tv deal",
         "streaming deal", "private equity", "franchise value", "stadium deal",
         "naming rights", "jersey sponsor", "sports investment", "league revenue",
-        "salary cap", "collective bargaining", "cba", "nbc sports", "amazon prime",
-        "apple tv sports", "netflix sport", "ticket sales", "forbes value",
-        "ownership group", "sports media", "rights deal", "apparel deal",
-        "sports finance", "league deal", "team sale", "sold for",
+        "salary cap", "collective bargaining", "ticket sales", "forbes value",
+        "ownership group", "rights deal", "team sale", "sold for", "club valued",
+        "viewership", "audience record", "ratings record",
     ],
     "athlete_entrepreneurship": [
         "athlete invest", "player invest", "athlete founder", "athlete brand",
         "athlete entrepreneur", "athlete venture", "athlete equity", "player equity",
         "athlete startup", "athlete business", "athlete backed", "athlete-backed",
-        "athlete fund", "athlete vc", "retired athlete business", "athlete launches",
-        "athlete partner", "athlete portfolio", "player ownership", "athlete stake",
+        "athlete fund", "athlete vc", "retired athlete", "athlete launches",
+        "player launches", "athlete portfolio", "player ownership", "athlete stake",
         "off the field", "beyond the game", "player-owned", "athlete-owned",
+        "founded by", "co-founded", "raises $", "raised $", "led series",
     ],
     "deals": [
         "signs contract", "signed deal", "contract extension", "multi-year deal",
@@ -57,20 +115,16 @@ _KW = {
         "sponsorship deal", "endorsement deal", "partnership announced",
         "acquisition", "merger", "takeover", "investment round",
         "funding round", "series a", "series b", "raises $", "valued at $",
-        "record contract", "record deal", "record transfer",
+        "record contract", "record deal", "record transfer", "lifetime deal",
     ],
 }
-
-_BUSINESS_SIGNALS = [
-    "billion", "million", "deal", "invest", "fund", "equity", "stake",
-    "revenue", "valuation", "rights", "sponsor", "partner", "launch", "brand",
-]
 
 _ATHLETE_NAMES = [
     "lebron", "mahomes", "brady", "messi", "ronaldo", "curry", "durant",
     "shaq", "jordan", "federer", "djokovic", "serena", "tiger woods",
     "mcilroy", "verstappen", "hamilton", "mayweather", "canelo", "fury",
-    "beckham", "neymar", "mbappé", "mbappe",
+    "beckham", "neymar", "mbappé", "mbappe", "haaland", "bellingham",
+    "morant", "jokic", "embiid", "tatum",
 ]
 
 _LEAGUES = [
@@ -79,7 +133,7 @@ _LEAGUES = [
     "super bowl", "world cup", "champions league", "march madness", "nfl draft",
 ]
 
-# ── Content angle templates (used for top-3 picks) ───────────────────────────
+# ── Content angle templates ──────────────────────────────────────────────────
 
 _ANGLES = {
     "sports_business": "Break down what this means for the business of sport — rights, revenue, and what it signals for the industry.",
@@ -97,7 +151,7 @@ _SPECIFIC_ANGLES = [
      "Put the numbers in context — what does a billion-dollar valuation mean for the sport, the athletes, and future investment?"),
     (["stadium", "arena", "naming rights"],
      "Stadium economics is one of the most underreported stories in sport. Break down who really profits from a stadium naming rights deal."),
-    (["private equity", "investment fund", "vc", "venture"],
+    (["private equity", "vc ", "venture"],
      "PE and VC money is flooding into sport. Educate your audience on what this means for athlete equity and ownership opportunities."),
     (["retire", "retired"],
      "Retirement is where the real business career begins for elite athletes. Use this story to talk about how athletes transition into entrepreneurship."),
@@ -116,14 +170,7 @@ def _best_angle(story):
     return _ANGLES[story["category"]]
 
 
-# ── Parsing helpers ───────────────────────────────────────────────────────────
-
-_NS = {
-    "content": "http://purl.org/rss/1.0/modules/content/",
-    "atom":    "http://www.w3.org/2005/Atom",
-    "media":   "http://search.yahoo.com/mrss/",
-}
-
+# ── Parsing helpers ──────────────────────────────────────────────────────────
 
 def _clean(text):
     if not text:
@@ -131,15 +178,15 @@ def _clean(text):
     text = re.sub(r"<[^>]+>", " ", text)
     text = html.unescape(text)
     text = re.sub(r"\s+", " ", text).strip()
-    if len(text) > 300:
-        text = text[:297] + "…"
+    if len(text) > 280:
+        text = text[:277] + "…"
     return text
 
 
-def _parse_date(el_published):
-    if el_published is None:
+def _parse_date(el):
+    if el is None:
         return datetime.now(tz=timezone.utc)
-    raw = el_published.text or ""
+    raw = el.text or ""
     try:
         return parsedate_to_datetime(raw).astimezone(timezone.utc)
     except Exception:
@@ -157,7 +204,33 @@ def _text(el, tag):
     return child.text if child is not None and child.text else ""
 
 
-# ── Categorisation & scoring ──────────────────────────────────────────────────
+# ── Relevance gate ───────────────────────────────────────────────────────────
+
+def _is_sports_relevant(text):
+    return any(t in text for t in SPORTS_TERMS) or any(n in text for n in _ATHLETE_NAMES)
+
+
+def _has_business_angle(text):
+    return any(t in text for t in BUSINESS_TERMS)
+
+
+def _is_disqualified(text):
+    return any(t in text for t in DISQUALIFY_TERMS)
+
+
+def passes_filter(title, summary, category):
+    """Strict gate: must be sports-relevant, not disqualified, and (for events) have a business angle."""
+    text = f" {title} {summary} ".lower()
+    if _is_disqualified(text):
+        return False
+    if not _is_sports_relevant(text):
+        return False
+    if category == "sports_events" and not _has_business_angle(text):
+        return False
+    return True
+
+
+# ── Categorisation & scoring ─────────────────────────────────────────────────
 
 def categorise(title, summary):
     text = f"{title} {summary}".lower()
@@ -170,17 +243,18 @@ def content_score(story):
     text = f"{story['title']} {story['summary']}".lower()
     score = sum(3 for n in _ATHLETE_NAMES if n in text)
     score += sum(2 for lg in _LEAGUES if lg in text)
-    score += sum(2 for s in _BUSINESS_SIGNALS if s in text)
+    score += sum(2 for s in BUSINESS_TERMS if s in text)
     if story["category"] in ("sports_business", "athlete_entrepreneurship", "deals"):
         score += 4
     return score
 
 
-# ── Main fetch function ───────────────────────────────────────────────────────
+# ── Main fetch function ──────────────────────────────────────────────────────
 
 def fetch_all():
     stories = []
     seen_titles = set()
+    rejected = 0
 
     ua = (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -205,10 +279,9 @@ def fetch_all():
             print(f"  [skip] {cfg['source']}: {e}")
             continue
 
-        # Support both RSS 2.0 (<channel><item>) and Atom (<entry>)
         items = root.findall(".//item") or root.findall(".//{http://www.w3.org/2005/Atom}entry")
 
-        for item in items[:12]:
+        for item in items[:15]:
             title = _clean(_text(item, "title") or _text(item, "{http://www.w3.org/2005/Atom}title"))
             if not title or title in seen_titles:
                 continue
@@ -226,13 +299,18 @@ def fetch_all():
                 or _text(item, "{http://www.w3.org/2005/Atom}content")
             )
 
+            category = categorise(title, summary)
+
+            # ── HARD GATE ─────────────────────────────────────
+            if not passes_filter(title, summary, category):
+                rejected += 1
+                continue
+
             pub_date = _parse_date(
                 item.find("pubDate")
                 or item.find("{http://www.w3.org/2005/Atom}published")
                 or item.find("{http://www.w3.org/2005/Atom}updated")
             )
-
-            category = categorise(title, summary)
 
             stories.append({
                 "title":    title,
@@ -242,15 +320,13 @@ def fetch_all():
                 "category": category,
                 "date":     pub_date,
                 "date_str": pub_date.strftime("%-d %b · %H:%M UTC"),
-                "angle":    "",   # filled in for top-3 only
+                "angle":    "",
             })
 
+    print(f"\n  Filter rejected {rejected} off-topic stories.")
     stories.sort(key=lambda s: s["date"], reverse=True)
 
-    # Attach content angles to top-3 picks (selected after scoring)
     scored = sorted(stories, key=content_score, reverse=True)
-
-    # Try to pick from different categories for variety
     top3, seen_cats = [], set()
     for s in scored:
         if s["category"] not in seen_cats or len(top3) < 3:

@@ -10,6 +10,9 @@ Usage:
 import sys
 from renderer import render
 
+# Hard cap per category so the dashboard stays scannable
+MAX_PER_CATEGORY = 5
+
 OUTPUT = "bulletin.html"
 DEMO = False
 
@@ -31,14 +34,27 @@ else:
     from fetcher import fetch_all
     stories, _live_top3 = fetch_all()
     if len(stories) < 4:
-        print(f"\n⚠  Only {len(stories)} live stories — falling back to demo data so the page isn't empty.")
+        print(f"\n⚠  Only {len(stories)} live stories passed the filter — falling back to demo data so the page isn't empty.")
         from demo_data import get_demo_stories
         stories = get_demo_stories()
 
-# Score and pick top 3 with category variety
 from fetcher import content_score, _best_angle
 
-scored = sorted(stories, key=content_score, reverse=True)
+# Sort by content score within each category, then trim
+by_cat: dict = {}
+for s in stories:
+    by_cat.setdefault(s["category"], []).append(s)
+
+trimmed = []
+for cat, items in by_cat.items():
+    items.sort(key=content_score, reverse=True)
+    trimmed.extend(items[:MAX_PER_CATEGORY])
+
+# Resort the trimmed set by date for the final feed
+trimmed.sort(key=lambda s: s["date"], reverse=True)
+
+# Pick top 3 (highest content score, one per category if possible)
+scored = sorted(trimmed, key=content_score, reverse=True)
 top3, seen_cats = [], set()
 for s in scored:
     if s["category"] not in seen_cats or len(top3) < 3:
@@ -48,17 +64,13 @@ for s in scored:
     if len(top3) == 3:
         break
 
-# Stats
-cats: dict = {}
-for s in stories:
-    cats.setdefault(s["category"], []).append(s)
-
-print(f"✓ {len(stories)} stories ready")
-for cat, items in sorted(cats.items()):
-    print(f"  · {cat}: {len(items)}")
+print(f"\n✓ {len(trimmed)} stories selected (capped at {MAX_PER_CATEGORY} per category)")
+for cat in sorted(by_cat):
+    kept = sum(1 for s in trimmed if s["category"] == cat)
+    print(f"  · {cat}: {kept}")
 
 print(f"\nRendering → {OUTPUT}")
-render(stories, top3, OUTPUT)
+render(trimmed, top3, OUTPUT)
 print(f"✓ Done. Open {OUTPUT} in your browser.\n")
 
 if DEMO:
