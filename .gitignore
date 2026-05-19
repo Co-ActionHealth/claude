@@ -2,3 +2,9 @@ bulletin.html
 __pycache__/
 *.pyc
 .env
+ioie/backend/.venv/
+ioie/backend/__pycache__/
+ioie/backend/app/__pycache__/
+ioie/frontend/node_modules/
+ioie/frontend/.next/
+
